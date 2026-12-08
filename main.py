@@ -1,182 +1,106 @@
-import os
+"""
+Blender client of SyncModules_Server: shows the modules of an instance in the current scene.
+
+Run it from the text editor of a .blend file saved in this folder. Then, from the Python console:
+`bpy.app.driver_namespace[ "stop" ]( )`, `bpy.app.driver_namespace[ "start" ]( )`.
+"""
+
+import logging
 import sys
-sys.path.append("C:/Users/paulv/AppData/Roaming/Python/Python311/site-packages")
-
-
-
-import bpy
-import threading
-import asyncio
-import queue
-import uuid
-import json
-import websockets
-
 from pathlib import Path
 
-modules_path = Path(bpy.data.filepath).parent 
+import bpy
 
-if str(modules_path) not in sys.path:
-    sys.path.insert(0, str(modules_path))
-        
-import SyncModulesPython as SyncModules
-from SyncModulesPython.Core.ModulesRegistry import ModulesRegistry
-import SyncModulesPython
-v3 = SyncModules.Vector3Module.Vector3Module(0)
-print(v3)
-print(SyncModulesPython)
+client_path = Path( bpy.data.filepath ).parent
 
-print(ModulesRegistry)
+### site-packages: websockets, see README.md
+for path in ( client_path / "site-packages", client_path ):
+	if str( path ) not in sys.path:
+		sys.path.insert( 0, str( path ) )
 
+from ClientManager import ClientManager
+from SyncModulesViews_Blender import ViewsRegistry
 
-def stop():
-    print("stopping")
+URL = "ws://130.79.90.188"
+PORT = 3000
+UPDATE_INTERVAL = 1 / 60 ### seconds
 
-WS_URI = "ws://130.79.90.188:3000"
-
-WS_QUEUE = queue.Queue()
-UUID = uuid.uuid4()
-
-def outputFn( data ):
-    print(data)
+logger = logging.getLogger( "SyncModules" )
 
 
-registry = ModulesRegistry(outputFn)
+class BlenderClient:
+	"""
+	ClientManager and the views of its modules, updated by a Blender timer: the Blender API can only
+	be used from the main thread.
+	"""
+
+	def __init__ ( self ):
+		self._clientManager = ClientManager( )
+		self._viewsRegistry = None
+		self._timer = self._update ### kept: Blender finds timers by identity, self._update is a new object each time
+
+	@property
+	def clientManager ( self ) -> ClientManager:
+		return self._clientManager
+
+	@property
+	def viewsRegistry ( self ) -> ViewsRegistry:
+		"""
+		:return: None when stopped
+		"""
+		return self._viewsRegistry
+
+	def start ( self, url: str=URL, port: int=PORT ) -> None:
+		"""
+		Connects and joins the default instance, stopping first if already started.
+
+		:param url: ws:// or wss://, without port
+		:param port: server port
+		"""
+		self.stop( )
+
+		self._viewsRegistry = ViewsRegistry( self._clientManager.modulesRegistry )
+		self._clientManager.connect( url, port )
+		bpy.app.timers.register( self._timer )
+
+	def stop ( self ) -> None:
+		"""
+		Disconnects and removes the views.
+		"""
+		if self._viewsRegistry is None:
+			return
+
+		if bpy.app.timers.is_registered( self._timer ):
+			bpy.app.timers.unregister( self._timer )
+
+		self._clientManager.disconnect( 1 )
+		self._clientManager.update( ) ### applies the disconnection: drops the modules
+		self._viewsRegistry.delete( )
+		self._viewsRegistry = None
+
+	def _update ( self ) -> float:
+		"""
+		Timer: applies the received messages. An exception would end the timer, it is logged instead.
+
+		:return: seconds before the next call
+		"""
+		try:
+			self._clientManager.update( )
+		except Exception:
+			logger.exception( "BlenderClient - update failed" )
+		return UPDATE_INTERVAL
 
 
-class ClientNetwork:
-    def __init__(self):
-        self.websocket = None
-        self.onMessageCallback = None
-        
-    async def connect(self, uri):
-        self.websocket = await websockets.connect(uri)
-        
-    async def send(self, message):
-        await self.websocket.send(message)
-        
-    def sendFn(self, message):
-        asyncio.create_task(self.send(message))
-        
-    async def listen(self):
-        try:
-            async for message in self.websocket:
-                print(f"thread: {message}")
-                WS_QUEUE.put(message)
-        except Exception as e:
-            print(e)
-            
-client = ClientNetwork()
+if __name__ == "__main__":
+	logging.basicConfig( level=logging.INFO )
 
+	### client of a previous run of this script
+	if "stop" in bpy.app.driver_namespace:
+		bpy.app.driver_namespace[ "stop" ]( )
 
-stop_event = threading.Event()
+	client = BlenderClient( )
+	bpy.app.driver_namespace[ "client" ] = client
+	bpy.app.driver_namespace[ "start" ] = client.start
+	bpy.app.driver_namespace[ "stop" ] = client.stop
 
-async def main_async():
-    await client.connect(WS_URI)
-    
-    listen_task = asyncio.create_task(client.listen())
-    
-    ### server expects first message to provide UUID of client
-    message = {
-        "UUID": str( UUID )
-    }
-    await client.send(json.dumps(message))
-    
-    ### hardcoded for now
-    ### server expects users to join an instance, only Instance UUID(0) exists
-    message = {
-        "scope": "SYSTEM",
-        "senderUUID": str( UUID ),
-        "payload": {
-            "command": "INSTANCE_JOIN",
-            "data": {
-                "instanceUUID": str( uuid.UUID(int=0)),
-                "userUUID": str( UUID )
-            }
-        }
-    }
-    
-    await client.send(json.dumps(message))
-    await asyncio.sleep(0.5)
-    
-    #while True:
-        #await asyncio.sleep(1)
-    
-    try:
-        while not stop_event.is_set():
-            await asyncio.sleep(0.1)
-    finally:
-        print("main_async - killing loop")
-        listen_task.cancel()
-        if client.websocket is not None:
-            await client.websocket.close()
-        
-        
-def start_async_loop():
-    print("start_async_loop")
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    try:
-        loop.run_until_complete(main_async())
-    finally:
-        loop.close()
-        
-def start_thread():
-    print("start_thread")
-    t = threading.Thread(target=start_async_loop, daemon=True)
-    t.start()
-    return t
-    
-def process_queue():
-    while not WS_QUEUE.empty():
-        message = WS_QUEUE.get()
-        
-        print(f"main {message}")
-        
-        try:
-            messageData = json.loads(message)
-        except:
-            continue
-        
-        scope = messageData.get("scope")
-        print(f"main: {scope}")
-        
-        if scope == "MODULE":
-            payload = messageData.get("payload")
-            command = payload.get("command")
-            if command == "UPDATE_TRANSFORM":
-                print(command)
-                transform = payload.get("data").get("transform")
-                print(transform)
-                translation = transform.get("translation")
-                rotation = transform.get("rotation")
-                camera = bpy.data.objects.get("Camera")
-                print(camera)
-                camera.location = ( translation[0], translation[1], translation[2])
-                camera.rotation_mode = "QUATERNION"
-                camera.rotation_quaternion = (rotation[3],rotation[0],rotation[1],rotation[2]) 
-                print(rotation)
-    return (1.0 / 120.0)
-
-thread_ref = { "thread": None }
-def start():
-    print("start")
-    thread_ref["thread"] = start_thread()
-    print(thread_ref["thread"])
-    bpy.app.timers.register(process_queue)
-
-bpy.app.driver_namespace["start"] = start
-
-def stop():
-    print("stop")
-    stop_event.set()
-    bpy.app.timers.unregister(process_queue)
-    #thread_ref["thread"].join()
-    #if thread_ref["thread"].is_alive():
-        #print("failed to kill thread")
-
-bpy.app.driver_namespace["stop"] = stop
-
-start()
-
-#stop()
+	client.start( )

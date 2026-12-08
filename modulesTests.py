@@ -1,52 +1,52 @@
+"""
+Modules and views without network: adds some modules and shows them. Run from the text editor of a
+.blend file saved in this folder, running it again uses the current version of the files.
+
+`registry` and `viewsregistry` are in `bpy.app.driver_namespace`.
+"""
+
 import sys
-import bpy
-import uuid
-import json
-
 from pathlib import Path
-import importlib 
 
-modules_path = Path(bpy.data.filepath).parent 
+import bpy
 
-if str(modules_path) not in sys.path:
-    sys.path.insert(0, str(modules_path))
-        
-import SyncModulesPython as SyncModules
-import SyncModulesViews_Python as SyncModulesViews
+client_path = Path( bpy.data.filepath ).parent
 
+if str( client_path ) not in sys.path:
+	sys.path.insert( 0, str( client_path ) )
 
-package = SyncModules.__name__
-packageViews = SyncModulesViews.__name__
+### views of a previous run
+if "viewsregistry" in bpy.app.driver_namespace:
+	bpy.app.driver_namespace[ "viewsregistry" ].delete( )
 
-mods = [
-    m for name, m in sys.modules.items()
-    if name == package or name.startswith(package + ".") or name == packageViews or name.startswith(packageViews + ".")
-]
+### imported again, in the right order
+for name in [ *sys.modules ]:
+	if name.split( "." )[ 0 ] in ( "SyncModulesPython", "SyncModulesViews_Blender" ):
+		del sys.modules[ name ]
 
-# Reload deepest modules first
-mods.sort(key=lambda m: m.__name__.count("."), reverse=True)
+from SyncModulesPython import ModulesRegistry
+from SyncModulesViews_Blender import ViewsRegistry
 
-for m in mods:
-    importlib.reload(m)
+registry = ModulesRegistry( print )
+viewsregistry = ViewsRegistry( registry )
 
+bpy.app.driver_namespace[ "registry" ] = registry
+bpy.app.driver_namespace[ "viewsregistry" ] = viewsregistry
 
-print(dir(SyncModules))
-print(dir(SyncModules.Core.ModulesRegistry))
+camera = registry.addModule( "CameraModule", sync=True )
+camera.updateTransform( { "translation": [ 0, 1, 5 ] }, True )
+camera.updateCamera( { "fov": 60, "far": 100 }, True )
 
-print(SyncModules.Core.ModulesRegistry)
+line = registry.addModule( "LineModule", sync=True )
+line.updateLine( { "origin": [ -3, 0, 0 ], "end": [ 3, 0, 0 ] }, True )
 
-print(SyncModulesViews)
-print(dir(SyncModulesViews))
-print(dir(SyncModules))
+parent = registry.addModule( "ObjectModule", sync=True )
+parent.updateTransform( { "translation": [ 0, 1, 0 ] }, True )
 
-UUID = uuid.uuid4()
-
-def outputFn( data ):
-    print(data)
-
-
-registry = SyncModules.Core.ModulesRegistry.ModulesRegistry(outputFn)
-viewsregistry = SyncModulesViews.ViewsRegistry.ViewsRegistry(registry)
-
-bpy.app.driver_namespace["registry"] = registry
-bpy.app.driver_namespace["viewsregistry"] = viewsregistry
+types = registry.addModule( "OPrimitiveModule", sync=True ).primitiveTypes
+for i, primitive in enumerate( ( types.Cube, types.Cone, types.Cylinder, types.Capsule, types.Quad ) ):
+	module = registry.addModule( "OPrimitiveModule", sync=True )
+	module.setPrimitive( primitive, True )
+	module.setColor( [ i / 4, 0.5, 1 - i / 4, 1 ], True )
+	module.updateTransform( { "translation": [ 1.5 * ( i - 2 ), 0.5, 0 ] }, True )
+	parent.addChildren( [ module.UUID ], True )
