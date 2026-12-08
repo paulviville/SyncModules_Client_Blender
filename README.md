@@ -4,11 +4,12 @@ Shows the modules of a SyncModules_Server instance in Blender.
 
 | File | Role |
 |---|---|
-| `main.py` | the client: connection, views, Blender timer |
+| `main.py` | the client: connection, views, panels, Blender timer |
+| `ConnectionPanel.py` | connection panel: server, connect, disconnect, instances |
 | `ClientManager.py`, `ClientNetwork.py` | network, copied from SyncModulesPython_Client |
 | `modulesTests.py` | modules and views, without network |
 | `viewsTests.py` | test of the Blender callbacks on moved objects |
-| `SyncModulesPython`, `SyncModulesViews_Blender` | submodules: modules, Blender views |
+| `SyncModulesPython`, `SyncModulesViews_Blender`, `SyncModulesTUI_Blender` | submodules: modules, Blender views, Blender panels |
 
 ## Install
 
@@ -30,6 +31,8 @@ Set `URL` and `PORT` in `main.py`. Open `test.blend` ( or any .blend file saved 
 blender test.blend --python main.py
 ```
 
+The controls are in the SyncModules tab of the 3D view sidebar ( N key ): connection, instances, modules.
+
 Running the script again restarts the client. From the Python console:
 
 ```python
@@ -39,3 +42,5 @@ bpy.app.driver_namespace[ "client" ].clientManager.modulesRegistry
 ```
 
 Stop the client before saving the file or opening another one: the views are saved like any other object, and Blender ends the timer when it opens a file.
+
+Undo ( Ctrl Z ) can disconnect the views from their modules: use Disconnect then Connect to make them again.

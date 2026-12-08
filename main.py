@@ -1,7 +1,8 @@
 """
 Blender client of SyncModules_Server: shows the modules of an instance in the current scene.
 
-Run it from the text editor of a .blend file saved in this folder. Then, from the Python console:
+Run it from the text editor of a .blend file saved in this folder. The controls are in the SyncModules tab
+of the 3D view sidebar ( N key ). Or, from the Python console:
 `bpy.app.driver_namespace[ "stop" ]( )`, `bpy.app.driver_namespace[ "start" ]( )`.
 """
 
@@ -18,7 +19,9 @@ for path in ( client_path / "site-packages", client_path ):
 	if str( path ) not in sys.path:
 		sys.path.insert( 0, str( path ) )
 
+import ConnectionPanel
 from ClientManager import ClientManager
+from SyncModulesTUI_Blender import GUIRegistry
 from SyncModulesViews_Blender import ViewsRegistry
 
 URL = "ws://130.79.90.188"
@@ -30,14 +33,22 @@ logger = logging.getLogger( "SyncModules" )
 
 class BlenderClient:
 	"""
-	ClientManager and the views of its modules, updated by a Blender timer: the Blender API can only
+	ClientManager, the views and the GUIs of its modules, updated by a Blender timer: the Blender API can only
 	be used from the main thread.
 	"""
 
 	def __init__ ( self ):
 		self._clientManager = ClientManager( )
 		self._viewsRegistry = None
+		self._guiRegistry = None
+		self._connected = False ### when last updated
 		self._timer = self._update ### kept: Blender finds timers by identity, self._update is a new object each time
+
+		ConnectionPanel.register( )
+		self._clientManager.setInstanceCallbacks(
+			onInstancesList=lambda instancesList: ConnectionPanel.redraw( ),
+			onInstanceChange=lambda instanceUUID: ConnectionPanel.redraw( )
+		)
 
 	@property
 	def clientManager ( self ) -> ClientManager:
@@ -50,6 +61,13 @@ class BlenderClient:
 		"""
 		return self._viewsRegistry
 
+	@property
+	def guiRegistry ( self ) -> GUIRegistry:
+		"""
+		:return: None when stopped
+		"""
+		return self._guiRegistry
+
 	def start ( self, url: str=URL, port: int=PORT ) -> None:
 		"""
 		Connects and joins the default instance, stopping first if already started.
@@ -60,12 +78,14 @@ class BlenderClient:
 		self.stop( )
 
 		self._viewsRegistry = ViewsRegistry( self._clientManager.modulesRegistry )
+		self._guiRegistry = GUIRegistry( self._clientManager.modulesRegistry, self._viewsRegistry )
+		ConnectionPanel.setServer( url, port )
 		self._clientManager.connect( url, port )
 		bpy.app.timers.register( self._timer )
 
 	def stop ( self ) -> None:
 		"""
-		Disconnects and removes the views.
+		Disconnects and removes the views and the GUIs.
 		"""
 		if self._viewsRegistry is None:
 			return
@@ -75,8 +95,11 @@ class BlenderClient:
 
 		self._clientManager.disconnect( 1 )
 		self._clientManager.update( ) ### applies the disconnection: drops the modules
+		self._guiRegistry.delete( )
+		self._guiRegistry = None
 		self._viewsRegistry.delete( )
 		self._viewsRegistry = None
+		ConnectionPanel.redraw( )
 
 	def _update ( self ) -> float:
 		"""
@@ -88,6 +111,10 @@ class BlenderClient:
 			self._clientManager.update( )
 		except Exception:
 			logger.exception( "BlenderClient - update failed" )
+
+		if self._clientManager.connected != self._connected:
+			self._connected = self._clientManager.connected
+			ConnectionPanel.redraw( )
 		return UPDATE_INTERVAL
 
 

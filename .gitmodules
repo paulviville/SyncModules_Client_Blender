@@ -4,3 +4,6 @@
 [submodule "SyncModulesViews_Blender"]
 	path = SyncModulesViews_Blender
 	url = https://github.com/paulviville/SyncModulesViews_Blender.git
+[submodule "SyncModulesTUI_Blender"]
+	path = SyncModulesTUI_Blender
+	url = https://github.com/paulviville/SyncModulesTUI_Blender.git
