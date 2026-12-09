@@ -31,7 +31,7 @@ Set `URL` and `PORT` in `main.py`. Open `test.blend` ( or any .blend file saved 
 blender test.blend --python main.py
 ```
 
-The controls are in the SyncModules tab of the 3D view sidebar ( N key ): connection, instances, modules.
+The controls are in the SyncModules tab of the 3D view sidebar ( N key ): connection, instances, modules, glb / image / audio imports.
 
 Running the script again restarts the client. From the Python console:
 
